@@ -85,5 +85,9 @@ async function renewSessionCookie(
 }
 
 export const config = {
-  matcher: ["/((?!api|_next/static|_next/image|favicon.ico).*)"],
+  // Icons and manifests stay public: browsers fetch the manifest without
+  // cookies, so gating it sent "Add to Home Screen" a login page instead.
+  matcher: [
+    "/((?!api|_next/static|_next/image|favicon.ico|.*\\.(?:png|svg|ico|webmanifest)$).*)",
+  ],
 };
