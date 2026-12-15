@@ -7,8 +7,11 @@ import { timedPage } from "@/lib/page-timing";
 
 async function DecisionsPage() {
   const { householdId, db } = await requireSession();
-  const available = await getAvailableToAssignCents(db, householdId);
+  // Started now, awaited last, so it loads alongside everything below.
+  const availablePromise = getAvailableToAssignCents(db, householdId);
   const goalRows = await listGoalsWithStats(db, householdId);
+
+  const available = await availablePromise;
 
   return (
     <>

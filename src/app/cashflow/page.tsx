@@ -18,7 +18,8 @@ import { timedPage } from "@/lib/page-timing";
 
 async function CashflowPage() {
   const { householdId, db } = await requireSession();
-  const available = await getAvailableToAssignCents(db, householdId);
+  // Started now, awaited last, so it loads alongside everything below.
+  const availablePromise = getAvailableToAssignCents(db, householdId);
 
   const [lines, bucketList, goalList, exclusions] = await Promise.all([
     db
@@ -65,6 +66,8 @@ async function CashflowPage() {
       name: goalName[e.goalId] ?? "Goal",
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
+
+  const available = await availablePromise;
 
   return (
     <>

@@ -8,13 +8,16 @@ import { timedPage } from "@/lib/page-timing";
 
 async function ShoppingPage() {
   const { householdId, db } = await requireSession();
-  const available = await getAvailableToAssignCents(db, householdId);
+  // Started now, awaited last, so it loads alongside everything below.
+  const availablePromise = getAvailableToAssignCents(db, householdId);
 
   const items = await db
     .select()
     .from(shoppingItems)
     .where(eq(shoppingItems.householdId, householdId))
     .orderBy(asc(shoppingItems.checked), asc(shoppingItems.sortOrder), asc(shoppingItems.createdAt));
+
+  const available = await availablePromise;
 
   return (
     <>

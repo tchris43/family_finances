@@ -36,7 +36,7 @@ export async function createIncome(formData: FormData) {
 
 export async function createExpense(
   formData: FormData,
-): Promise<{ error?: string }> {
+): Promise<{ error?: string; id?: string }> {
   const { scoped } = await requireSession();
   const accountId = String(formData.get("accountId") ?? "");
   const bucketId = String(formData.get("bucketId") ?? "");
@@ -48,27 +48,32 @@ export async function createExpense(
   if (amount <= 0) return { error: "Amount must be positive" };
   if (!bucketId) return { error: "Bucket is required" };
   try {
-    await scoped.requireById(buckets, bucketId, "Bucket");
-    await scoped.requireById(accounts, accountId, "Account");
+    await Promise.all([
+      scoped.requireById(buckets, bucketId, "Bucket"),
+      scoped.requireById(accounts, accountId, "Account"),
+    ]);
   } catch (err) {
     return { error: err instanceof Error ? err.message : "Invalid account or bucket" };
   }
 
-  await scoped.insert(transactions, {
-    accountId,
-    bucketId,
-    type: "expense",
-    amountCents: -Math.abs(amount),
-    date,
-    merchant,
-    notes,
-    transferGroupId: null,
-  });
+  const [row] = await scoped
+    .insert(transactions, {
+      accountId,
+      bucketId,
+      type: "expense",
+      amountCents: -Math.abs(amount),
+      date,
+      merchant,
+      notes,
+      transferGroupId: null,
+    })
+    .returning({ id: transactions.id });
 
   revalidatePath("/");
   revalidatePath("/plan");
   revalidatePath("/accounts");
-  return {};
+  // The id lets the quick-add screen offer Undo.
+  return { id: row?.id };
 }
 
 export async function createTransfer(formData: FormData) {

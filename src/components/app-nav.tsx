@@ -7,6 +7,7 @@ import { GuidedTour } from "@/components/guided-tour";
 
 const links = [
   { href: "/", label: "Home" },
+  { href: "/add", label: "Quick add" },
   { href: "/plan", label: "Plan" },
   { href: "/goals", label: "Goals" },
   { href: "/cashflow", label: "Cashflow" },

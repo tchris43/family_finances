@@ -1,4 +1,5 @@
 import type { NextAuthConfig } from "next-auth";
+import { SESSION_MAX_AGE_SECONDS } from "@/lib/session-cookie";
 
 /** Ensure AUTH_URL is absolute — Vercel env often omits https:// */
 function normalizeAuthUrl() {
@@ -12,7 +13,8 @@ normalizeAuthUrl();
 
 export const authConfig = {
   trustHost: true,
-  session: { strategy: "jwt" },
+  // Long, and renewed on use by src/middleware.ts (see session-cookie.ts).
+  session: { strategy: "jwt", maxAge: SESSION_MAX_AGE_SECONDS },
   pages: {
     signIn: "/login",
   },

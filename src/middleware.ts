@@ -1,6 +1,12 @@
-import { getToken } from "next-auth/jwt";
+import { encode, getToken } from "next-auth/jwt";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import {
+  SESSION_COOKIE_NAME,
+  SESSION_COOKIE_SECURE,
+  SESSION_MAX_AGE_SECONDS,
+  SESSION_RENEW_AFTER_SECONDS,
+} from "@/lib/session-cookie";
 
 /**
  * Edge-safe auth gate (no full NextAuth import — that was crashing on Vercel
@@ -22,7 +28,7 @@ export async function middleware(req: NextRequest) {
   const token = await getToken({
     req,
     secret: process.env.AUTH_SECRET,
-    secureCookie: process.env.NODE_ENV === "production",
+    secureCookie: SESSION_COOKIE_SECURE,
   });
 
   const isLoggedIn = !!token;
@@ -41,9 +47,47 @@ export async function middleware(req: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  return NextResponse.next();
+  const res = NextResponse.next();
+  if (token) await renewSessionCookie(token, res);
+  return res;
+}
+
+/**
+ * Sliding sign-in: once a day, re-issue the session cookie with a fresh
+ * expiry so the household stays signed in as long as they keep using the app.
+ * The token's contents (user id, household id) are carried over unchanged;
+ * only iat/exp move. AUDIT: if AUTH_SECRET is rotated, getToken fails to
+ * decode the old cookie, so there is nothing to renew and everyone signs in
+ * again, same as before.
+ */
+async function renewSessionCookie(
+  token: Awaited<ReturnType<typeof getToken>> & object,
+  res: NextResponse,
+) {
+  const secret = process.env.AUTH_SECRET;
+  const issuedAt = typeof token.iat === "number" ? token.iat : 0;
+  const now = Math.floor(Date.now() / 1000);
+  if (!secret || now - issuedAt < SESSION_RENEW_AFTER_SECONDS) return;
+
+  const value = await encode({
+    token,
+    secret,
+    salt: SESSION_COOKIE_NAME,
+    maxAge: SESSION_MAX_AGE_SECONDS,
+  });
+  res.cookies.set(SESSION_COOKIE_NAME, value, {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    secure: SESSION_COOKIE_SECURE,
+    maxAge: SESSION_MAX_AGE_SECONDS,
+  });
 }
 
 export const config = {
-  matcher: ["/((?!api|_next/static|_next/image|favicon.ico).*)"],
+  // Icons and manifests stay public: browsers fetch the manifest without
+  // cookies, so gating it sent "Add to Home Screen" a login page instead.
+  matcher: [
+    "/((?!api|_next/static|_next/image|favicon.ico|.*\\.(?:png|svg|ico|webmanifest)$).*)",
+  ],
 };

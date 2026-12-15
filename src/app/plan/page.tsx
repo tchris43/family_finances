@@ -7,8 +7,9 @@ import { SettlePersonalDebtForm } from "@/components/settle-personal-debt-form";
 import { SubmitButton } from "@/components/submit-button";
 import { buckets, cashflowLines } from "@/db/schema";
 import {
+  bucketStatsOrEmpty,
+  getAllBucketMonthStats,
   getAvailableToAssignCents,
-  getBucketMonthStats,
 } from "@/lib/ledger";
 import { currentMonthKey, formatCents } from "@/lib/money";
 import { listPlannedExpensesWithCoverage } from "@/lib/planned-expenses";
@@ -22,8 +23,9 @@ async function PlanPage() {
   // Available and upcoming bills don't depend on the bucket list, so start them now.
   const availablePromise = getAvailableToAssignCents(db, householdId);
   const upcomingPromise = listPlannedExpensesWithCoverage(db, householdId);
+  const statsPromise = getAllBucketMonthStats(db, householdId, monthKey);
 
-  const [bucketList, cashflowExpenses] = await Promise.all([
+  const [bucketList, cashflowExpenses, statsByBucket] = await Promise.all([
     db
       .select()
       .from(buckets)
@@ -38,6 +40,7 @@ async function PlanPage() {
           eq(cashflowLines.kind, "expense"),
         ),
       ),
+    statsPromise,
   ]);
 
   const suggestedByBucketId = new Map<string, number>();
@@ -56,21 +59,11 @@ async function PlanPage() {
     );
   }
 
-  const rows = await Promise.all(
-    bucketList.map(async (bucket) => {
-      const stats = await getBucketMonthStats(
-        db,
-        householdId,
-        bucket.id,
-        monthKey,
-      );
-      return {
-        bucket,
-        ...stats,
-        suggestedCents: suggestedByBucketId.get(bucket.id) ?? null,
-      };
-    }),
-  );
+  const rows = bucketList.map((bucket) => ({
+    bucket,
+    ...bucketStatsOrEmpty(statsByBucket, bucket.id),
+    suggestedCents: suggestedByBucketId.get(bucket.id) ?? null,
+  }));
 
   rows.sort((a, b) => {
     if (a.bucket.fundKind !== b.bucket.fundKind) {

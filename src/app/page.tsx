@@ -18,7 +18,7 @@ import {
 } from "@/db/schema";
 import { listGoalsWithStats } from "@/lib/goals";
 import {
-  getAccountBalanceCents,
+  getAccountBalancesCents,
   getAvailableToAssignCents,
 } from "@/lib/ledger";
 import { formatCents } from "@/lib/money";
@@ -42,16 +42,19 @@ async function HomePage({
   }
 
   const db = getDb();
+  const query = (q ?? "").trim();
 
   // Everything here is independent, so it all loads at the same time.
-  // AUDIT: these were sequential awaits; nothing below reads another's
-  // result except the account balances and the search (second round).
+  // AUDIT: nothing below reads another's result; only a search needs a
+  // second round (it matches bucket and account names).
   const [
     [household],
     [me],
     householdAccounts,
     bucketList,
     available,
+    balances,
+    recentList,
     goalRows,
     upcomingBills,
     [anyTx],
@@ -71,6 +74,16 @@ async function HomePage({
       .orderBy(desc(accounts.isMain)),
     db.select().from(buckets).where(eq(buckets.householdId, householdId)),
     getAvailableToAssignCents(db, householdId),
+    getAccountBalancesCents(db, householdId),
+    // Without a search the list needs nothing else, so it loads in this round too.
+    query
+      ? Promise.resolve(null)
+      : db
+          .select()
+          .from(transactions)
+          .where(eq(transactions.householdId, householdId))
+          .orderBy(desc(transactions.date), desc(transactions.createdAt))
+          .limit(50),
     listGoalsWithStats(db, householdId),
     listUpcomingPlannedExpenses(db, householdId, 5),
     db
@@ -81,8 +94,6 @@ async function HomePage({
   ]);
   const needsRecoveryCode = !me?.recoveryCodeHash;
   const hasTransactions = !!anyTx;
-
-  const query = (q ?? "").trim();
 
   const matchingBucketIds = query
     ? bucketList
@@ -108,28 +119,22 @@ async function HomePage({
     }
   }
 
-  // Second round: balances need the account list, the search needs bucket/account names.
-  const [withBalances, txList] = await Promise.all([
-    Promise.all(
-      householdAccounts.map(async (account) => ({
-        ...account,
-        balanceCents: await getAccountBalanceCents(db, householdId, account.id),
-      })),
-    ),
-    db
+  const withBalances = householdAccounts.map((account) => ({
+    ...account,
+    balanceCents: balances.get(account.id) ?? 0,
+  }));
+
+  // A search needs the bucket/account names first, so it runs in a second round.
+  const txList =
+    recentList ??
+    (await db
       .select()
       .from(transactions)
       .where(
-        query
-          ? and(
-              eq(transactions.householdId, householdId),
-              or(...searchParts),
-            )
-          : eq(transactions.householdId, householdId),
+        and(eq(transactions.householdId, householdId), or(...searchParts)),
       )
       .orderBy(desc(transactions.date), desc(transactions.createdAt))
-      .limit(50),
-  ]);
+      .limit(50));
 
   const main = withBalances.find((a) => a.isMain) ?? withBalances[0];
 
