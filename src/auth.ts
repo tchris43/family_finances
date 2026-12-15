@@ -4,6 +4,10 @@ import { compare } from "bcryptjs";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { authConfig } from "@/auth.config";
+import {
+  SESSION_COOKIE_NAME,
+  SESSION_COOKIE_SECURE,
+} from "@/lib/session-cookie";
 import { getDb } from "@/db";
 import { users } from "@/db/schema";
 import {
@@ -68,15 +72,12 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   // Helps cookies work on the Vercel HTTPS production domain
   cookies: {
     sessionToken: {
-      name:
-        process.env.NODE_ENV === "production"
-          ? "__Secure-authjs.session-token"
-          : "authjs.session-token",
+      name: SESSION_COOKIE_NAME,
       options: {
         httpOnly: true,
         sameSite: "lax",
         path: "/",
-        secure: process.env.NODE_ENV === "production",
+        secure: SESSION_COOKIE_SECURE,
       },
     },
   },
