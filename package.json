@@ -14,7 +14,8 @@
     "db:seed": "tsx scripts/seed.ts",
     "db:wipe": "tsx scripts/wipe.ts",
     "invite:new": "tsx scripts/new-invite.ts",
-    "reset:link": "tsx scripts/reset-link.ts"
+    "reset:link": "tsx scripts/reset-link.ts",
+    "assistant:key": "tsx scripts/new-assistant-key.ts"
   },
   "dependencies": {
     "@auth/drizzle-adapter": "^1.11.3",
