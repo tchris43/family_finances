@@ -1,0 +1,28 @@
+# Runs the money-math tests and the type check on every pull request and on
+# every push to main. Vercel already deploys main to production on every push,
+# so this is the check that a merge won't ship something broken.
+# Needs no secrets: the ledger tests use PGlite (in-process Postgres), not Neon.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
