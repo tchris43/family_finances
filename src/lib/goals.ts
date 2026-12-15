@@ -1,4 +1,4 @@
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
 import type { Db } from "@/db";
 import { assignments, goals } from "@/db/schema";
 import { currentMonthKey } from "@/lib/money";
@@ -81,6 +81,19 @@ export async function getGoalStats(
     getGoalCurrentCents(db, householdId, goal.id),
     getGoalMonthContributedCents(db, householdId, goal.id, monthKey),
   ]);
+  return computeGoalStats(goal, currentCents, thisMonthCents);
+}
+
+/** The stats math, given a goal's all-time and this-month assign totals. */
+export function computeGoalStats(
+  goal: {
+    targetCents: number;
+    targetDate: string | null;
+    createdAt: Date;
+  },
+  currentCents: number,
+  thisMonthCents: number,
+): GoalStats {
   const remainingCents = Math.max(goal.targetCents - currentCents, 0);
   const progressRatio =
     goal.targetCents > 0
@@ -142,16 +155,40 @@ export async function listGoalsWithStats(
   householdId: string,
   monthKey: string = currentMonthKey(),
 ) {
-  const list = await db
+  const listQuery = db
     .select()
     .from(goals)
     .where(eq(goals.householdId, householdId))
     .orderBy(asc(goals.priority), asc(goals.name));
 
-  return Promise.all(
-    list.map(async (goal) => ({
+  // One grouped query for every goal's totals, not two queries per goal.
+  // CONTRACT: same numbers as getGoalCurrentCents / getGoalMonthContributedCents.
+  const totalsQuery = db
+    .select({
+      goalId: assignments.goalId,
+      total: sql<number>`coalesce(sum(${assignments.amountCents}), 0)`,
+      inMonth: sql<number>`coalesce(sum(${assignments.amountCents}) filter (where ${assignments.monthKey} = ${monthKey}), 0)`,
+    })
+    .from(assignments)
+    .where(
+      and(
+        eq(assignments.householdId, householdId),
+        isNotNull(assignments.goalId),
+      ),
+    )
+    .groupBy(assignments.goalId);
+  const [list, totals] = await Promise.all([listQuery, totalsQuery]);
+  const byGoal = new Map(totals.map((t) => [t.goalId, t]));
+
+  return list.map((goal) => {
+    const t = byGoal.get(goal.id);
+    return {
       goal,
-      stats: await getGoalStats(db, householdId, goal, monthKey),
-    })),
-  );
+      stats: computeGoalStats(
+        goal,
+        Number(t?.total ?? 0),
+        Number(t?.inMonth ?? 0),
+      ),
+    };
+  });
 }

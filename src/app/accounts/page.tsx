@@ -8,7 +8,7 @@ import { SubmitButton } from "@/components/submit-button";
 import { isAdminUser } from "@/lib/admin";
 import { accounts, users } from "@/db/schema";
 import {
-  getAccountBalanceCents,
+  getAccountBalancesCents,
   getAvailableToAssignCents,
 } from "@/lib/ledger";
 import { formatCents, todayISO } from "@/lib/money";
@@ -18,23 +18,24 @@ import { timedPage } from "@/lib/page-timing";
 
 async function AccountsPage() {
   const { householdId, db, session, scoped } = await requireSession();
-  const available = await getAvailableToAssignCents(db, householdId);
-  const admin = await isAdminUser(session.user.id);
-  const me = await scoped.findById(users, session.user.id);
+  // All independent: load at the same time, with every balance in one query.
+  const [available, admin, me, list, balances] = await Promise.all([
+    getAvailableToAssignCents(db, householdId),
+    isAdminUser(session.user.id),
+    scoped.findById(users, session.user.id),
+    db
+      .select()
+      .from(accounts)
+      .where(eq(accounts.householdId, householdId))
+      .orderBy(desc(accounts.isMain)),
+    getAccountBalancesCents(db, householdId),
+  ]);
   const hasRecoveryCode = !!me?.recoveryCodeHash;
 
-  const list = await db
-    .select()
-    .from(accounts)
-    .where(eq(accounts.householdId, householdId))
-    .orderBy(desc(accounts.isMain));
-
-  const withBalances = await Promise.all(
-    list.map(async (account) => ({
-      ...account,
-      balanceCents: await getAccountBalanceCents(db, householdId, account.id),
-    })),
-  );
+  const withBalances = list.map((account) => ({
+    ...account,
+    balanceCents: balances.get(account.id) ?? 0,
+  }));
 
   return (
     <>

@@ -11,13 +11,18 @@ import { timedPage } from "@/lib/page-timing";
 
 async function GoalsPage() {
   const { householdId, db } = await requireSession();
-  const available = await getAvailableToAssignCents(db, householdId);
+  // Started now, awaited last, so it loads alongside everything below.
+  const availablePromise = getAvailableToAssignCents(db, householdId);
   const monthKey = currentMonthKey();
-  const rows = await listGoalsWithStats(db, householdId, monthKey);
-  const bucketList = await db
-    .select({ id: buckets.id, name: buckets.name })
-    .from(buckets)
-    .where(eq(buckets.householdId, householdId));
+  const [rows, bucketList] = await Promise.all([
+    listGoalsWithStats(db, householdId, monthKey),
+    db
+      .select({ id: buckets.id, name: buckets.name })
+      .from(buckets)
+      .where(eq(buckets.householdId, householdId)),
+  ]);
+
+  const available = await availablePromise;
 
   return (
     <>

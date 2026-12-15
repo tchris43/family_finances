@@ -16,7 +16,8 @@ async function NotesPage({
 }) {
   const { householdId, db } = await requireSession();
   const { id } = await searchParams;
-  const available = await getAvailableToAssignCents(db, householdId);
+  // Started now, awaited last, so it loads alongside everything below.
+  const availablePromise = getAvailableToAssignCents(db, householdId);
 
   const list = await db
     .select()
@@ -26,6 +27,8 @@ async function NotesPage({
 
   const selected =
     list.find((n) => n.id === id) ?? (list.length > 0 ? list[0] : null);
+
+  const available = await availablePromise;
 
   return (
     <>

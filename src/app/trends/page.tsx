@@ -16,11 +16,14 @@ import { timedPage } from "@/lib/page-timing";
 
 async function TrendsPage() {
   const { householdId, db } = await requireSession();
-  const available = await getAvailableToAssignCents(db, householdId);
+  // Started now, awaited last, so it loads alongside everything below.
+  const availablePromise = getAvailableToAssignCents(db, householdId);
 
-  const byBucket = await spendingByBucket(db, householdId);
-  const byMonth = await spendingByMonth(db, householdId);
-  const byBucketMonth = await spendingByBucketByMonth(db, householdId);
+  const [byBucket, byMonth, byBucketMonth] = await Promise.all([
+    spendingByBucket(db, householdId),
+    spendingByMonth(db, householdId),
+    spendingByBucketByMonth(db, householdId),
+  ]);
   const recentMonths = lastNMonths(byMonth, 12);
   const avg = averageMonthlySpend(recentMonths);
   const totalAll = byBucket.reduce((s, b) => s + b.totalCents, 0);
@@ -33,6 +36,8 @@ async function TrendsPage() {
     topNames,
     monthKeys,
   );
+
+  const available = await availablePromise;
 
   return (
     <>

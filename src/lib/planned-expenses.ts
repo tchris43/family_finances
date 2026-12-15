@@ -1,7 +1,7 @@
 import { asc, eq } from "drizzle-orm";
 import type { Db } from "@/db";
 import { buckets, plannedExpenses } from "@/db/schema";
-import { getBucketMonthStats } from "@/lib/ledger";
+import { bucketStatsOrEmpty, getAllBucketMonthStats } from "@/lib/ledger";
 import { monthKeyFromDate } from "@/lib/money";
 
 export type PlannedExpenseRow = {
@@ -34,23 +34,25 @@ export async function listPlannedExpensesWithCoverage(
     bucketList.map((b) => [b.id, b.name]),
   );
 
-  // Fetch each (bucket, month) pair's remaining once, all at the same time.
-  // The claiming below must stay in due-date order, but it's pure math on
-  // these numbers, so the loads don't need to wait on each other.
-  const pairs = [
-    ...new Set(
-      expenses.map((e) => `${e.bucketId}:${monthKeyFromDate(e.dueDate)}`),
-    ),
-  ];
-  const remainingCache = new Map<string, number>(
+  // Load every bucket's stats once per distinct due month (two queries per
+  // month, usually one or two months), all at the same time. The claiming
+  // below must stay in due-date order, but it's pure math on these numbers.
+  const months = [...new Set(expenses.map((e) => monthKeyFromDate(e.dueDate)))];
+  const statsByMonth = new Map(
     await Promise.all(
-      pairs.map(async (key) => {
-        const [bucketId, monthKey] = key.split(":");
-        const stats = await getBucketMonthStats(db, householdId, bucketId, monthKey);
-        return [key, stats.remainingCents] as const;
-      }),
+      months.map(
+        async (m) => [m, await getAllBucketMonthStats(db, householdId, m)] as const,
+      ),
     ),
   );
+  const remainingCache = new Map<string, number>();
+  for (const e of expenses) {
+    const m = monthKeyFromDate(e.dueDate);
+    remainingCache.set(
+      `${e.bucketId}:${m}`,
+      bucketStatsOrEmpty(statsByMonth.get(m)!, e.bucketId).remainingCents,
+    );
+  }
 
   /** Cents already claimed by earlier planned expenses in this bucket. */
   const claimedByBucket = new Map<string, number>();
