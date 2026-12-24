@@ -7,7 +7,7 @@ export async function DELETE(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  return withAssistantKey(request, async (householdId) => {
+  return withAssistantKey(request, async ({ householdId }) => {
     const { id } = await params;
     const deleted = await assistantUndo(getDb(), householdId, id);
     if (!deleted) {
